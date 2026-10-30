@@ -1,6 +1,6 @@
 {
   "name": "vibeshield-nodejs-backend",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "VibeShield Node.js backend with Express and CI",
   "type": "module",
   "scripts": {
