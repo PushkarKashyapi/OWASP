@@ -3,10 +3,24 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
-const templateDir = path.resolve(currentDir, "../templates/test");
+const templatesDir = path.resolve(currentDir, "../templates");
 
 const projectRoot = process.env.INIT_CWD || process.cwd();
-const targetDir = path.join(projectRoot, "test");
+
+const testTemplateDir = path.join(templatesDir, "test");
+const testTargetDir = path.join(projectRoot, "test");
+
+const workflowTemplateDir = path.join(
+  templatesDir,
+  ".github",
+  "workflows"
+);
+
+const workflowTargetDir = path.join(
+  projectRoot,
+  ".github",
+  "workflows"
+);
 
 function copyDirectory(source, target) {
   if (!fs.existsSync(source)) {
@@ -60,9 +74,21 @@ function configurePackageJson() {
 }
 
 try {
-  copyDirectory(templateDir, targetDir);
-  console.log("VibeShield: template files copied successfully.");
+  // Copy test templates.
+  copyDirectory(testTemplateDir, testTargetDir);
+  console.log("VibeShield: test files copied successfully.");
 
+  // Copy GitHub Actions workflow.
+  if (fs.existsSync(workflowTemplateDir)) {
+    copyDirectory(workflowTemplateDir, workflowTargetDir);
+    console.log("VibeShield: CI workflow copied successfully.");
+  } else {
+    console.warn(
+      "VibeShield: CI workflow template not found; skipping workflow installation."
+    );
+  }
+
+  // Configure scripts and dependencies.
   configurePackageJson();
 
   console.log(
