@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, test, expect } from "@jest/globals";
+import { describe, test, expect, beforeAll } from "@jest/globals";
 
 const scannerDir = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(scannerDir, "../..");
@@ -47,7 +47,7 @@ function validateEndpoint(endpoint) {
     !endpoint.path.startsWith("/") ||
     endpoint.path.startsWith("//")
   ) {
-    throw new Error(`Invalid GET endpoint path: ${endpoint?.path}`);
+    throw new Error(`Invalid GET endpoint: ${endpoint?.path}`);
   }
 
   const url = new URL(endpoint.path, base);
@@ -70,12 +70,17 @@ const defaultPayloads = [
   "' OR '1'='1",
   "<script>alert(1)</script>",
   "../../etc/passwd",
-  "${7*7}"
+  "${7*7}",
 ];
 
 const queryParameterNames =
-  getConfig.probes?.queryParameterNames ??
-  ["q", "search", "id", "name", "input"];
+  getConfig.probes?.queryParameterNames ?? [
+    "q",
+    "search",
+    "id",
+    "name",
+    "input",
+  ];
 
 const payloads = getConfig.probes?.payloads ?? defaultPayloads;
 
@@ -84,7 +89,7 @@ function isEnabled(endpoint, name) {
     authentication: ["authentication", "authenticationFailures"],
     securityMisconfiguration: ["securityMisconfiguration"],
     injection: ["injection"],
-    exceptionHandling: ["exceptionHandling"]
+    exceptionHandling: ["exceptionHandling"],
   };
 
   const names = aliases[name] ?? [name];
@@ -101,7 +106,10 @@ function isEnabled(endpoint, name) {
   for (const key of names) {
     if (
       getConfig.defaultTests &&
-      Object.prototype.hasOwnProperty.call(getConfig.defaultTests, key)
+      Object.prototype.hasOwnProperty.call(
+        getConfig.defaultTests,
+        key
+      )
     ) {
       return getConfig.defaultTests[key] === true;
     }
@@ -112,7 +120,11 @@ function isEnabled(endpoint, name) {
 
 async function sendGet(url, headers = {}) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  const timer = setTimeout(
+    () => controller.abort(),
+    timeoutMs
+  );
 
   try {
     return await fetch(url, {
@@ -122,9 +134,26 @@ async function sendGet(url, headers = {}) {
       headers: {
         "user-agent": "VibeShield/0.1 authorized-security-test",
         accept: "*/*",
-        ...headers
-      }
+        ...headers,
+      },
     });
+  } catch (error) {
+    if (error?.cause?.code === "ECONNREFUSED") {
+      throw new Error(
+        `Cannot connect to ${base.origin}. ` +
+        "Start the API server before running the tests.",
+        { cause: error }
+      );
+    }
+
+    if (error?.name === "AbortError") {
+      throw new Error(
+        `GET ${url.pathname} timed out after ${timeoutMs} ms.`,
+        { cause: error }
+      );
+    }
+
+    throw error;
   } finally {
     clearTimeout(timer);
   }
@@ -134,106 +163,182 @@ async function readResponse(response) {
   return {
     status: response.status,
     headers: response.headers,
-    body: await response.text()
+    body: await response.text(),
   };
 }
+
+beforeAll(async () => {
+  try {
+    const response = await fetch(base, {
+      method: "GET",
+      signal: AbortSignal.timeout(
+        Math.min(timeoutMs, 3000)
+      ),
+    });
+
+    await response.body?.cancel();
+  } catch (error) {
+    throw new Error(
+      `GET scanner cannot reach ${base.origin}. ` +
+      "Start the API using 'node server.js', then run " +
+      "'npm test' in a second terminal. " +
+      `Original error: ${error.message}`
+    );
+  }
+});
 
 describe("VibeShield configured GET endpoints", () => {
   for (const endpoint of getConfig.endpoints) {
     describe(`GET ${endpoint.path}`, () => {
       test("does not return a server error", async () => {
-        const response = await sendGet(validateEndpoint(endpoint));
+        const response = await sendGet(
+          validateEndpoint(endpoint)
+        );
+
         await response.text();
 
         expect(response.status).toBeLessThan(500);
       });
 
       if (isEnabled(endpoint, "authentication")) {
-        test("enforces configured public/protected behavior", async () => {
-          if (!["public", "protected"].includes(endpoint.authMode)) {
-            throw new Error(
-              `Set authMode to "public" or "protected" for ${endpoint.path}.`
+        test(
+          "enforces configured public/protected behavior",
+          async () => {
+            if (
+              !["public", "protected"].includes(
+                endpoint.authMode
+              )
+            ) {
+              throw new Error(
+                `Set authMode to "public" or "protected" ` +
+                `for ${endpoint.path}.`
+              );
+            }
+
+            const response = await sendGet(
+              validateEndpoint(endpoint)
             );
+
+            await response.text();
+
+            const denied = [401, 403].includes(
+              response.status
+            );
+
+            if (endpoint.authMode === "protected") {
+              expect(denied).toBe(true);
+            } else {
+              expect(denied).toBe(false);
+            }
           }
-
-          const response = await sendGet(validateEndpoint(endpoint));
-          await response.text();
-
-          const denied = [401, 403].includes(response.status);
-
-          if (endpoint.authMode === "protected") {
-            expect(denied).toBe(true);
-          } else {
-            expect(denied).toBe(false);
-          }
-        });
+        );
       } else {
-        test.skip("authentication check disabled", () => {});
+        test.skip(
+          "authentication check disabled",
+          () => {}
+        );
       }
 
       if (isEnabled(endpoint, "securityMisconfiguration")) {
-        test("checks security response headers", async () => {
-          const response = await sendGet(validateEndpoint(endpoint));
-          await response.text();
+        test(
+          "checks security response headers",
+          async () => {
+            const response = await sendGet(
+              validateEndpoint(endpoint)
+            );
 
-          expect(response.headers.get("x-powered-by")).toBeNull();
+            await response.text();
 
-          expect(
-            response.headers.get("x-content-type-options")?.toLowerCase()
-          ).toBe("nosniff");
-        });
+            expect(
+              response.headers.get("x-powered-by")
+            ).toBeNull();
+
+            expect(
+              response.headers
+                .get("x-content-type-options")
+                ?.toLowerCase()
+            ).toBe("nosniff");
+          }
+        );
       } else {
-        test.skip("security misconfiguration check disabled", () => {});
+        test.skip(
+          "security misconfiguration check disabled",
+          () => {}
+        );
       }
 
       if (isEnabled(endpoint, "injection")) {
-        test("handles query probes without server errors or obvious disclosures", async () => {
-          for (const parameter of queryParameterNames) {
-            for (const payload of payloads) {
-              const url = validateEndpoint(endpoint);
-              url.searchParams.set(parameter, payload);
+        test(
+          "handles query probes without server errors or obvious disclosures",
+          async () => {
+            for (const parameter of queryParameterNames) {
+              for (const payload of payloads) {
+                const url = validateEndpoint(endpoint);
 
-              const response = await sendGet(url);
-              const result = await readResponse(response);
+                url.searchParams.set(parameter, payload);
 
-              expect(
-                result.status,
-                `HTTP ${result.status} for parameter ${parameter}`
-              ).toBeLessThan(500);
+                const response = await sendGet(url);
+                const result = await readResponse(response);
 
-              expect(
-                stackPattern.test(result.body),
-                `Possible stack-trace disclosure for ${parameter}`
-              ).toBe(false);
+              if (result.status >= 500) {
+  throw new Error(
+    `Server error: HTTP ${result.status} for parameter "${parameter}" at ${endpoint.path}`
+  );
+}
 
-              const isHtml = /text\/html/i.test(
-                result.headers.get("content-type") ?? ""
-              );
+expect(result.status).toBeLessThan(500);
 
-              if (
-                isHtml &&
-                /<script>alert\s*\(\s*1\s*\)<\/script>/i.test(result.body)
-              ) {
-                throw new Error(
-                  `Possible reflected XSS at ${endpoint.path}, parameter ${parameter}`
+               if (stackPattern.test(result.body)) {
+  throw new Error(
+    `Possible stack-trace disclosure for ${parameter} at ${endpoint.path}`
+  );
+}
+
+expect(stackPattern.test(result.body)).toBe(false);
+
+                const isHtml = /text\/html/i.test(
+                  result.headers.get("content-type") ?? ""
                 );
+
+                if (
+                  isHtml &&
+                  /<script>alert\s*\(\s*1\s*\)<\/script>/i.test(
+                    result.body
+                  )
+                ) {
+                  throw new Error(
+                    `Possible reflected XSS at ${endpoint.path}, ` +
+                    `parameter ${parameter}`
+                  );
+                }
               }
             }
           }
-        });
+        );
       } else {
         test.skip("injection checks disabled", () => {});
       }
 
       if (isEnabled(endpoint, "exceptionHandling")) {
-        test("normal response does not expose obvious stack traces", async () => {
-          const response = await sendGet(validateEndpoint(endpoint));
-          const result = await readResponse(response);
+        test(
+          "normal response does not expose obvious stack traces",
+          async () => {
+            const response = await sendGet(
+              validateEndpoint(endpoint)
+            );
 
-          expect(stackPattern.test(result.body)).toBe(false);
-        });
+            const result = await readResponse(response);
+
+            expect(
+              stackPattern.test(result.body)
+            ).toBe(false);
+          }
+        );
       } else {
-        test.skip("exception handling check disabled", () => {});
+        test.skip(
+          "exception handling check disabled",
+          () => {}
+        );
       }
     });
   }
@@ -247,16 +352,23 @@ describe("VibeShield configured GET endpoints", () => {
         : [];
 
     if (accessControl?.enabled !== true) {
-      test.skip("access-control tests disabled", () => {});
+      test.skip(
+        "access-control tests disabled",
+        () => {}
+      );
     } else if (
       !Array.isArray(accessEndpoints) ||
       accessEndpoints.length === 0
     ) {
-      test("requires configured access-control endpoints", () => {
-        throw new Error(
-          "Access control is enabled but accessControl.endpoints is empty."
-        );
-      });
+      test(
+        "requires configured access-control endpoints",
+        () => {
+          throw new Error(
+            "Access control is enabled but " +
+            "accessControl.endpoints is empty."
+          );
+        }
+      );
     } else {
       const authorizedTokenEnv =
         accessControl.authorizedTokenEnv ??
@@ -271,49 +383,69 @@ describe("VibeShield configured GET endpoints", () => {
       for (const endpoint of accessEndpoints) {
         validateEndpoint(endpoint);
 
-        test(`access control: GET ${endpoint.path}`, async () => {
-          const authorizedToken = process.env[authorizedTokenEnv];
-          const unauthorizedToken = process.env[unauthorizedTokenEnv];
+        test(
+          `access control: GET ${endpoint.path}`,
+          async () => {
+            const authorizedToken =
+              process.env[authorizedTokenEnv];
 
-          if (!authorizedToken || !unauthorizedToken) {
-            throw new Error(
-              `Set ${authorizedTokenEnv} and ${unauthorizedTokenEnv} environment variables.`
-            );
-          }
+            const unauthorizedToken =
+              process.env[unauthorizedTokenEnv];
 
-          if (authorizedToken === unauthorizedToken) {
-            throw new Error(
-              "Access-control tests require distinct authorized and unauthorized tokens."
-            );
-          }
+            if (
+              !authorizedToken ||
+              !unauthorizedToken
+            ) {
+              throw new Error(
+                `Set ${authorizedTokenEnv} and ` +
+                `${unauthorizedTokenEnv} environment variables.`
+              );
+            }
 
-          const [authorizedResponse, unauthorizedResponse] =
-            await Promise.all([
+            if (
+              authorizedToken === unauthorizedToken
+            ) {
+              throw new Error(
+                "Authorized and unauthorized tokens " +
+                "must be different."
+              );
+            }
+
+            const [
+              authorizedResponse,
+              unauthorizedResponse,
+            ] = await Promise.all([
               sendGet(validateEndpoint(endpoint), {
-                Authorization: `Bearer ${authorizedToken}`
+                Authorization: `Bearer ${authorizedToken}`,
               }),
               sendGet(validateEndpoint(endpoint), {
-                Authorization: `Bearer ${unauthorizedToken}`
-              })
+                Authorization: `Bearer ${unauthorizedToken}`,
+              }),
             ]);
 
-          await Promise.all([
-            authorizedResponse.text(),
-            unauthorizedResponse.text()
-          ]);
+            await Promise.all([
+              authorizedResponse.text(),
+              unauthorizedResponse.text(),
+            ]);
 
-          const expectedAuthorized =
-            endpoint.expectedAuthorizedStatus ?? [200];
+            const expectedAuthorized =
+              endpoint.expectedAuthorizedStatus ?? [200];
 
-          const expectedUnauthorized =
-            endpoint.expectedUnauthorizedStatus ?? [401, 403];
+            const expectedUnauthorized =
+              endpoint.expectedUnauthorizedStatus ?? [
+                401,
+                403,
+              ];
 
-          expect(expectedAuthorized).toContain(authorizedResponse.status);
+            expect(expectedAuthorized).toContain(
+              authorizedResponse.status
+            );
 
-          expect(expectedUnauthorized).toContain(
-            unauthorizedResponse.status
-          );
-        });
+            expect(expectedUnauthorized).toContain(
+              unauthorizedResponse.status
+            );
+          }
+        );
       }
     }
   });

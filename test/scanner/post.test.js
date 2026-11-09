@@ -1,4 +1,3 @@
-
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,9 +8,7 @@ const root = path.resolve(scannerDir, "../..");
 const configDir = path.join(root, "test");
 
 function readJson(file) {
-  return JSON.parse(
-    fs.readFileSync(path.join(configDir, file), "utf8")
-  );
+  return JSON.parse(fs.readFileSync(path.join(configDir, file), "utf8"));
 }
 
 const config = readJson("config.json");
@@ -52,9 +49,7 @@ function validateEndpoint(endpoint) {
   const url = new URL(endpoint.path, base);
 
   if (url.origin !== base.origin) {
-    throw new Error(
-      `Endpoint escapes target origin: ${endpoint.path}`
-    );
+    throw new Error(`Endpoint escapes target origin: ${endpoint.path}`);
   }
 
   return url;
@@ -71,7 +66,7 @@ const defaultPayloads = [
   "' OR '1'='1",
   "<script>alert(1)</script>",
   "../../etc/passwd",
-  "${7*7}"
+  "${7*7}",
 ];
 
 function isEnabled(endpoint, name) {
@@ -96,7 +91,7 @@ function requireSafeRequest(endpoint, testName) {
   if (!safeToModify(endpoint)) {
     throw new Error(
       `${testName} requires security.allowDestructiveTests=true ` +
-      `and endpoint.testRequest.enabled=true. Use an authorized test environment.`
+        `and endpoint.testRequest.enabled=true. Use an authorized test environment.`,
     );
   }
 }
@@ -106,13 +101,9 @@ function requireTestRequest(endpoint) {
 
   const body = endpoint.testRequest.body;
 
-  if (
-    body === null ||
-    typeof body !== "object" ||
-    Array.isArray(body)
-  ) {
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
     throw new Error(
-      `POST ${endpoint.path} requires a JSON object in testRequest.body.`
+      `POST ${endpoint.path} requires a JSON object in testRequest.body.`,
     );
   }
 
@@ -130,10 +121,8 @@ async function sendPost(endpoint, options = {}) {
       ...(options.body !== undefined
         ? { "content-type": "application/json" }
         : {}),
-      ...(options.token
-        ? { Authorization: `Bearer ${options.token}` }
-        : {}),
-      ...(options.headers ?? {})
+      ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
+      ...(options.headers ?? {}),
     };
 
     return await fetch(validateEndpoint(endpoint), {
@@ -143,7 +132,7 @@ async function sendPost(endpoint, options = {}) {
       headers,
       ...(options.body !== undefined
         ? { body: JSON.stringify(options.body) }
-        : {})
+        : {}),
     });
   } finally {
     clearTimeout(timer);
@@ -154,14 +143,12 @@ async function inspectResponse(response) {
   return {
     status: response.status,
     headers: response.headers,
-    body: await response.text()
+    body: await response.text(),
   };
 }
 
 function enabledEndpoints(name) {
-  return postConfig.endpoints.filter(
-    (endpoint) => isEnabled(endpoint, name)
-  );
+  return postConfig.endpoints.filter((endpoint) => isEnabled(endpoint, name));
 }
 
 describe("VibeShield configured POST endpoints", () => {
@@ -186,10 +173,7 @@ describe("VibeShield configured POST endpoints", () => {
           expect(response.status).toBeLessThan(500);
         });
       } else {
-        test.skip(
-          "availability request skipped: destructive testing is not enabled",
-          () => {}
-        );
+        test.skip("availability request skipped: destructive testing is not enabled", () => {});
       }
 
       // 2. Authentication
@@ -197,7 +181,7 @@ describe("VibeShield configured POST endpoints", () => {
         test("enforces configured public/protected behavior", async () => {
           if (!["public", "protected"].includes(endpoint.authMode)) {
             throw new Error(
-              `Set authMode to "public" or "protected" for ${endpoint.path}.`
+              `Set authMode to "public" or "protected" for ${endpoint.path}.`,
             );
           }
 
@@ -225,14 +209,11 @@ describe("VibeShield configured POST endpoints", () => {
 
           expect(response.headers.get("x-powered-by")).toBeNull();
           expect(
-            response.headers.get("x-content-type-options")?.toLowerCase()
+            response.headers.get("x-content-type-options")?.toLowerCase(),
           ).toBe("nosniff");
         });
       } else {
-        test.skip(
-          "security-header check disabled or unsafe to execute",
-          () => {}
-        );
+        test.skip("security-header check disabled or unsafe to execute", () => {});
       }
 
       // 4. Injection probes
@@ -252,7 +233,7 @@ describe("VibeShield configured POST endpoints", () => {
           for (const field of injection.fields) {
             if (!Object.prototype.hasOwnProperty.call(originalBody, field)) {
               throw new Error(
-                `Injection field "${field}" is missing from testRequest.body.`
+                `Injection field "${field}" is missing from testRequest.body.`,
               );
             }
 
@@ -265,34 +246,28 @@ describe("VibeShield configured POST endpoints", () => {
 
               expect(
                 result.status,
-                `HTTP ${result.status} for field ${field}`
+                `HTTP ${result.status} for field ${field}`,
               ).toBeLessThan(500);
 
               expect(
                 stackPattern.test(result.body),
-                `Possible stack-trace disclosure for field ${field}`
+                `Possible stack-trace disclosure for field ${field}`,
               ).toBe(false);
 
               const isHtml = /text\/html/i.test(
-                result.headers.get("content-type") ?? ""
+                result.headers.get("content-type") ?? "",
               );
 
-              if (
-                isHtml &&
-                /<script>alert\(1\)<\/script>/i.test(result.body)
-              ) {
+              if (isHtml && /<script>alert\(1\)<\/script>/i.test(result.body)) {
                 throw new Error(
-                  `Possible reflected XSS at ${endpoint.path}, field ${field}.`
+                  `Possible reflected XSS at ${endpoint.path}, field ${field}.`,
                 );
               }
             }
           }
         });
       } else {
-        test.skip(
-          "injection checks disabled, unconfigured, or unsafe to execute",
-          () => {}
-        );
+        test.skip("injection checks disabled, unconfigured, or unsafe to execute", () => {});
       }
 
       // 5. Exception handling
@@ -305,16 +280,13 @@ describe("VibeShield configured POST endpoints", () => {
           expect(stackPattern.test(result.body)).toBe(false);
         });
       } else {
-        test.skip(
-          "exception-handling check disabled or unsafe to execute",
-          () => {}
-        );
+        test.skip("exception-handling check disabled or unsafe to execute", () => {});
       }
 
       // 6. Logging
       if (isEnabled(endpoint, "logging")) {
         test.todo(
-          `Verify POST ${endpoint.path} audit logging with application log integration`
+          `Verify POST ${endpoint.path} audit logging with application log integration`,
         );
       } else {
         test.skip("logging checks disabled", () => {});
@@ -325,16 +297,14 @@ describe("VibeShield configured POST endpoints", () => {
   // 7. Separate access-control tests
   describe("POST access control", () => {
     const access = postConfig.accessControl;
-    const endpoints = access?.enabled
-      ? access.endpoints
-      : [];
+    const endpoints = access?.enabled ? access.endpoints : [];
 
     if (!access?.enabled) {
       test.skip("access-control checks disabled", () => {});
     } else if (!Array.isArray(endpoints) || endpoints.length === 0) {
       test("requires configured access-control endpoints", () => {
         throw new Error(
-          "Access control is enabled but accessControl.endpoints is empty."
+          "Access control is enabled but accessControl.endpoints is empty.",
         );
       });
     } else {
@@ -342,10 +312,7 @@ describe("VibeShield configured POST endpoints", () => {
         validateEndpoint(endpoint);
 
         if (!safeToModify(endpoint)) {
-          test.skip(
-            `${endpoint.path}: access-control test requires destructive-test opt-in`,
-            () => {}
-          );
+          test.skip(`${endpoint.path}: access-control test requires destructive-test opt-in`, () => {});
           continue;
         }
 
@@ -362,30 +329,27 @@ describe("VibeShield configured POST endpoints", () => {
           const unauthorizedToken = process.env[unauthorizedEnv];
 
           if (!authorizedToken || !unauthorizedToken) {
-            throw new Error(
-              `Set ${authorizedEnv} and ${unauthorizedEnv}.`
-            );
+            throw new Error(`Set ${authorizedEnv} and ${unauthorizedEnv}.`);
           }
 
-          const [authorizedResponse, unauthorizedResponse] =
-            await Promise.all([
-              sendPost(endpoint, {
-                body,
-                token: authorizedToken
-              }),
-              sendPost(endpoint, {
-                body,
-                token: unauthorizedToken
-              })
-            ]);
+          const [authorizedResponse, unauthorizedResponse] = await Promise.all([
+            sendPost(endpoint, {
+              body,
+              token: authorizedToken,
+            }),
+            sendPost(endpoint, {
+              body,
+              token: unauthorizedToken,
+            }),
+          ]);
 
           expect(
-            endpoint.expectedAuthorizedStatus ?? [200, 201, 204]
+            endpoint.expectedAuthorizedStatus ?? [200, 201, 204],
           ).toContain(authorizedResponse.status);
 
-          expect(
-            endpoint.expectedUnauthorizedStatus ?? [401, 403]
-          ).toContain(unauthorizedResponse.status);
+          expect(endpoint.expectedUnauthorizedStatus ?? [401, 403]).toContain(
+            unauthorizedResponse.status,
+          );
         });
       }
     }
@@ -401,15 +365,12 @@ describe("VibeShield configured POST endpoints", () => {
     } else if (!Array.isArray(endpoints) || endpoints.length === 0) {
       test("requires configured hashing endpoints", () => {
         throw new Error(
-          "Cryptographic hashing is enabled but no endpoints are configured."
+          "Cryptographic hashing is enabled but no endpoints are configured.",
         );
       });
     } else {
       for (const endpoint of endpoints) {
-        test.skip(
-          `${endpoint.path}: hashing verification requires source, database, or test instrumentation`,
-          () => {}
-        );
+        test.skip(`${endpoint.path}: hashing verification requires source, database, or test instrumentation`, () => {});
       }
     }
   });

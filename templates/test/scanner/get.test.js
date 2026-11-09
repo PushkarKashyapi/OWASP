@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, test, expect } from "@jest/globals";
+import { describe, test, expect, beforeAll } from "@jest/globals";
 
 const scannerDir = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(scannerDir, "../..");
@@ -44,7 +44,7 @@ function validateEndpoint(endpoint) {
     !endpoint.path.startsWith("/") ||
     endpoint.path.startsWith("//")
   ) {
-    throw new Error(`Invalid GET endpoint path: ${endpoint?.path}`);
+    throw new Error(`Invalid GET endpoint: ${endpoint?.path}`);
   }
 
   const url = new URL(endpoint.path, base);
@@ -113,6 +113,7 @@ function isEnabled(endpoint, name) {
 
 async function sendGet(url, headers = {}) {
   const controller = new AbortController();
+
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
@@ -126,6 +127,22 @@ async function sendGet(url, headers = {}) {
         ...headers,
       },
     });
+  } catch (error) {
+    if (error?.cause?.code === "ECONNREFUSED") {
+      throw new Error(
+        `Cannot connect to ${base.origin}. ` +
+          "Start the API server before running the tests.",
+        { cause: error },
+      );
+    }
+
+    if (error?.name === "AbortError") {
+      throw new Error(`GET ${url.pathname} timed out after ${timeoutMs} ms.`, {
+        cause: error,
+      });
+    }
+
+    throw error;
   } finally {
     clearTimeout(timer);
   }
@@ -139,11 +156,30 @@ async function readResponse(response) {
   };
 }
 
+beforeAll(async () => {
+  try {
+    const response = await fetch(base, {
+      method: "GET",
+      signal: AbortSignal.timeout(Math.min(timeoutMs, 3000)),
+    });
+
+    await response.body?.cancel();
+  } catch (error) {
+    throw new Error(
+      `GET scanner cannot reach ${base.origin}. ` +
+        "Start the API using 'node server.js', then run " +
+        "'npm test' in a second terminal. " +
+        `Original error: ${error.message}`,
+    );
+  }
+});
+
 describe("VibeShield configured GET endpoints", () => {
   for (const endpoint of getConfig.endpoints) {
     describe(`GET ${endpoint.path}`, () => {
       test("does not return a server error", async () => {
         const response = await sendGet(validateEndpoint(endpoint));
+
         await response.text();
 
         expect(response.status).toBeLessThan(500);
@@ -153,11 +189,13 @@ describe("VibeShield configured GET endpoints", () => {
         test("enforces configured public/protected behavior", async () => {
           if (!["public", "protected"].includes(endpoint.authMode)) {
             throw new Error(
-              `Set authMode to "public" or "protected" for ${endpoint.path}.`,
+              `Set authMode to "public" or "protected" ` +
+                `for ${endpoint.path}.`,
             );
           }
 
           const response = await sendGet(validateEndpoint(endpoint));
+
           await response.text();
 
           const denied = [401, 403].includes(response.status);
@@ -175,6 +213,7 @@ describe("VibeShield configured GET endpoints", () => {
       if (isEnabled(endpoint, "securityMisconfiguration")) {
         test("checks security response headers", async () => {
           const response = await sendGet(validateEndpoint(endpoint));
+
           await response.text();
 
           expect(response.headers.get("x-powered-by")).toBeNull();
@@ -192,20 +231,27 @@ describe("VibeShield configured GET endpoints", () => {
           for (const parameter of queryParameterNames) {
             for (const payload of payloads) {
               const url = validateEndpoint(endpoint);
+
               url.searchParams.set(parameter, payload);
 
               const response = await sendGet(url);
               const result = await readResponse(response);
 
-              expect(
-                result.status,
-                `HTTP ${result.status} for parameter ${parameter}`,
-              ).toBeLessThan(500);
+              if (result.status >= 500) {
+                throw new Error(
+                  `Server error: HTTP ${result.status} for parameter "${parameter}" at ${endpoint.path}`,
+                );
+              }
 
-              expect(
-                stackPattern.test(result.body),
-                `Possible stack-trace disclosure for ${parameter}`,
-              ).toBe(false);
+              expect(result.status).toBeLessThan(500);
+
+              if (stackPattern.test(result.body)) {
+                throw new Error(
+                  `Possible stack-trace disclosure for ${parameter} at ${endpoint.path}`,
+                );
+              }
+
+              expect(stackPattern.test(result.body)).toBe(false);
 
               const isHtml = /text\/html/i.test(
                 result.headers.get("content-type") ?? "",
@@ -216,7 +262,8 @@ describe("VibeShield configured GET endpoints", () => {
                 /<script>alert\s*\(\s*1\s*\)<\/script>/i.test(result.body)
               ) {
                 throw new Error(
-                  `Possible reflected XSS at ${endpoint.path}, parameter ${parameter}`,
+                  `Possible reflected XSS at ${endpoint.path}, ` +
+                    `parameter ${parameter}`,
                 );
               }
             }
@@ -229,6 +276,7 @@ describe("VibeShield configured GET endpoints", () => {
       if (isEnabled(endpoint, "exceptionHandling")) {
         test("normal response does not expose obvious stack traces", async () => {
           const response = await sendGet(validateEndpoint(endpoint));
+
           const result = await readResponse(response);
 
           expect(stackPattern.test(result.body)).toBe(false);
@@ -253,7 +301,8 @@ describe("VibeShield configured GET endpoints", () => {
     ) {
       test("requires configured access-control endpoints", () => {
         throw new Error(
-          "Access control is enabled but accessControl.endpoints is empty.",
+          "Access control is enabled but " +
+            "accessControl.endpoints is empty.",
         );
       });
     } else {
@@ -272,17 +321,19 @@ describe("VibeShield configured GET endpoints", () => {
 
         test(`access control: GET ${endpoint.path}`, async () => {
           const authorizedToken = process.env[authorizedTokenEnv];
+
           const unauthorizedToken = process.env[unauthorizedTokenEnv];
 
           if (!authorizedToken || !unauthorizedToken) {
             throw new Error(
-              `Set ${authorizedTokenEnv} and ${unauthorizedTokenEnv} environment variables.`,
+              `Set ${authorizedTokenEnv} and ` +
+                `${unauthorizedTokenEnv} environment variables.`,
             );
           }
 
           if (authorizedToken === unauthorizedToken) {
             throw new Error(
-              "Access-control tests require distinct authorized and unauthorized tokens.",
+              "Authorized and unauthorized tokens " + "must be different.",
             );
           }
 
