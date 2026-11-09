@@ -1,107 +1,80 @@
 
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { execFileSync } from "node:child_process";
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
+import { execFileSync } from "child_process";
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const templatesDir = path.resolve(currentDir, "../templates");
-
 const projectRoot = process.env.INIT_CWD || process.cwd();
 
-// Template directories
-const testTemplateDir = path.join(templatesDir, "test");
-const testTargetDir = path.join(projectRoot, "test");
-
-const workflowTemplateDir = path.join(
-  templatesDir,
-  ".github",
-  "workflows"
-);
-
-const workflowTargetDir = path.join(
-  projectRoot,
-  ".github",
-  "workflows"
-);
-
-// Root-level configuration files
-const rootConfigFiles = [
-  "jest.config.js",
-  "osv-scanner.toml"
-];
-
-// Copy directory recursively without overwriting existing files.
-function copyDirectory(source, target) {
+// Copy directory recursively without overwriting existing files
+function copyDirectory(source, destination) {
   if (!fs.existsSync(source)) {
-    throw new Error(`Templates directory not found: ${source}`);
+    console.log(`⚠️ Template directory not found: ${source}`);
+    return;
   }
 
-  fs.mkdirSync(target, { recursive: true });
+  fs.mkdirSync(destination, { recursive: true });
 
-  for (const entry of fs.readdirSync(source, {
-    withFileTypes: true
-  })) {
-    const src = path.join(source, entry.name);
-    const dest = path.join(target, entry.name);
+  for (const item of fs.readdirSync(source, { withFileTypes: true })) {
+    const sourcePath = path.join(source, item.name);
+    const destinationPath = path.join(destination, item.name);
 
-    if (entry.isDirectory()) {
-      copyDirectory(src, dest);
-    } else if (entry.isFile() && !fs.existsSync(dest)) {
-      fs.copyFileSync(src, dest);
-      console.log(`Copied: ${path.relative(projectRoot, dest)}`);
-    } else if (fs.existsSync(dest)) {
-      console.log(
-        `Skipped existing file: ${path.relative(projectRoot, dest)}`
-      );
+    if (item.isDirectory()) {
+      copyDirectory(sourcePath, destinationPath);
+    } else if (!fs.existsSync(destinationPath)) {
+      fs.copyFileSync(sourcePath, destinationPath);
+      console.log(`✅ Created: ${path.relative(projectRoot, destinationPath)}`);
+    } else {
+      console.log(`⏭️ Skipped existing file: ${path.relative(projectRoot, destinationPath)}`);
     }
   }
 }
 
-// Copy individual configuration files into project root.
-function copyRootFiles(files) {
+// Copy individual root-level configuration files
+function copyRootFiles() {
+  const files = ["jest.config.js", "osv-scanner.toml"];
+
   for (const file of files) {
     const source = path.join(templatesDir, file);
     const destination = path.join(projectRoot, file);
 
     if (!fs.existsSync(source)) {
-      console.warn(`Template not found: ${file}`);
+      console.log(`⚠️ Template not found: ${file}`);
       continue;
     }
 
-    if (fs.existsSync(destination)) {
-      console.log(`Skipped existing file: ${file}`);
-      continue;
+    if (!fs.existsSync(destination)) {
+      fs.copyFileSync(source, destination);
+      console.log(`✅ Created: ${file}`);
+    } else {
+      console.log(`⏭️ Skipped existing file: ${file}`);
     }
-
-    fs.copyFileSync(source, destination);
-    console.log(`Copied: ${file}`);
   }
 }
 
-// Configure package.json.
+// Configure the target project's package.json
 function configurePackageJson() {
   const packageJsonPath = path.join(projectRoot, "package.json");
 
   if (!fs.existsSync(packageJsonPath)) {
-    throw new Error("No package.json found in the target project.");
+    console.log("⚠️ package.json not found. Skipping package configuration.");
+    return false;
   }
 
   const packageJson = JSON.parse(
-    fs.readFileSync(packageJsonPath, "utf8")
+    fs.readFileSync(packageJsonPath, "utf-8")
   );
 
   packageJson.scripts ??= {};
   packageJson.devDependencies ??= {};
 
-  // Add test script only if one does not already exist.
-  packageJson.scripts.test ??= "jest --runInBand";
+  // Forcefully replace the existing test script
+  packageJson.scripts.test =
+    "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config=jest.config.js --runInBand";
 
-  // Add requested build script only if one does not already exist.
-  packageJson.scripts.build ??=
-    "node --check src/server.js && node --check src/app.js";
-
-  // Preserve existing dependency versions.
+  // Add dependencies only if they are missing
   packageJson.devDependencies.jest ??= "^30.0.0";
   packageJson.devDependencies.supertest ??= "^7.0.0";
 
@@ -110,60 +83,56 @@ function configurePackageJson() {
     JSON.stringify(packageJson, null, 2) + "\n"
   );
 
-  console.log("VibeShield: package.json configured.");
+  console.log("✅ Replaced test script with VibeShield test command.");
+  console.log("✅ Preserved all other existing scripts.");
+  console.log("✅ Updated package.json dependencies.");
+
+  return true;
 }
 
-// Install dependencies and update package-lock.json.
+// Install dependencies and update package-lock.json
 function installDependencies() {
-  console.log("\nVibeShield: Installing dependencies...\n");
+  console.log("\n📦 Installing dependencies...");
 
-  execFileSync("npm", ["install"], {
+  const npmCommand = process.platform === "win32" ? "npm.cmd" : "npm";
+
+  execFileSync(npmCommand, ["install"], {
     cwd: projectRoot,
-    stdio: "inherit"
+    stdio: "inherit",
+    shell: process.platform === "win32"
   });
 
-  console.log("\nVibeShield: Dependencies installed successfully.");
+  console.log("✅ Dependencies installed successfully.");
 }
 
-try {
-  // 1. Copy security test templates.
-  copyDirectory(testTemplateDir, testTargetDir);
+// Main installer
+export function init() {
+  console.log("\n🛡️ Initializing VibeShield...\n");
 
-  console.log("VibeShield: test files copied successfully.");
-
-  // 2. Copy GitHub Actions workflow.
-  if (fs.existsSync(workflowTemplateDir)) {
-    copyDirectory(workflowTemplateDir, workflowTargetDir);
-
-    console.log("VibeShield: CI workflow copied successfully.");
-  } else {
-    console.warn(
-      "VibeShield: CI workflow template not found; skipping workflow installation."
-    );
-  }
-
-  // 3. Copy root-level configuration files.
-  copyRootFiles(rootConfigFiles);
-
-  // 4. Configure package.json.
-  configurePackageJson();
-
-  // 5. Install dependencies.
-  installDependencies();
-
-  console.log("\n==================================");
-  console.log(" VibeShield setup completed!");
-  console.log("==================================");
-  console.log("Security templates installed.");
-  console.log("GitHub Actions workflow configured.");
-  console.log("Jest and Supertest installed.");
-  console.log("Build and test scripts configured.");
-
-} catch (error) {
-  console.error(
-    "\nVibeShield installation failed:",
-    error.message
+  // Copy security test templates
+  copyDirectory(
+    path.join(templatesDir, "test"),
+    path.join(projectRoot, "test")
   );
 
-  process.exitCode = 1;
+  // Copy GitHub Actions workflow templates
+  copyDirectory(
+    path.join(templatesDir, ".github", "workflows"),
+    path.join(projectRoot, ".github", "workflows")
+  );
+
+  // Copy root configuration files
+  copyRootFiles();
+
+  // Configure package.json
+  const configured = configurePackageJson();
+
+  // Install dependencies
+  if (configured) {
+    installDependencies();
+  }
+
+  console.log("\n🎉 VibeShield initialization completed!\n");
 }
+
+init();
