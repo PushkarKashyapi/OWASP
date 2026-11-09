@@ -2,7 +2,6 @@
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
-import { execFileSync } from "child_process";
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const templatesDir = path.resolve(currentDir, "../templates");
@@ -25,9 +24,14 @@ function copyDirectory(source, destination) {
       copyDirectory(sourcePath, destinationPath);
     } else if (!fs.existsSync(destinationPath)) {
       fs.copyFileSync(sourcePath, destinationPath);
-      console.log(`✅ Created: ${path.relative(projectRoot, destinationPath)}`);
+
+      console.log(
+        `✅ Created: ${path.relative(projectRoot, destinationPath)}`
+      );
     } else {
-      console.log(`⏭️ Skipped existing file: ${path.relative(projectRoot, destinationPath)}`);
+      console.log(
+        `⏭️ Skipped existing file: ${path.relative(projectRoot, destinationPath)}`
+      );
     }
   }
 }
@@ -74,7 +78,7 @@ function configurePackageJson() {
   packageJson.scripts.test =
     "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config=jest.config.js --runInBand";
 
-  // Add dependencies only if they are missing
+  // Add dependencies only if missing
   packageJson.devDependencies.jest ??= "^30.0.0";
   packageJson.devDependencies.supertest ??= "^7.0.0";
 
@@ -85,54 +89,57 @@ function configurePackageJson() {
 
   console.log("✅ Replaced test script with VibeShield test command.");
   console.log("✅ Preserved all other existing scripts.");
-  console.log("✅ Updated package.json dependencies.");
+  console.log("✅ Added Jest and Supertest if missing.");
 
   return true;
 }
 
-// Install dependencies and update package-lock.json
-function installDependencies() {
-  console.log("\n📦 Installing dependencies...");
-
-  const npmCommand = process.platform === "win32" ? "npm.cmd" : "npm";
-
-  execFileSync(npmCommand, ["install"], {
-    cwd: projectRoot,
-    stdio: "inherit",
-    shell: process.platform === "win32"
-  });
-
-  console.log("✅ Dependencies installed successfully.");
-}
-
 // Main installer
 export function init() {
-  console.log("\n🛡️ Initializing VibeShield...\n");
+  try {
+    console.log("\n🛡️ Initializing VibeShield...\n");
 
-  // Copy security test templates
-  copyDirectory(
-    path.join(templatesDir, "test"),
-    path.join(projectRoot, "test")
-  );
+    // 1. Copy security test templates
+    copyDirectory(
+      path.join(templatesDir, "test"),
+      path.join(projectRoot, "test")
+    );
 
-  // Copy GitHub Actions workflow templates
-  copyDirectory(
-    path.join(templatesDir, ".github", "workflows"),
-    path.join(projectRoot, ".github", "workflows")
-  );
+    console.log("✅ Test templates processed.");
 
-  // Copy root configuration files
-  copyRootFiles();
+    // 2. Copy GitHub Actions workflow templates
+    copyDirectory(
+      path.join(templatesDir, ".github", "workflows"),
+      path.join(projectRoot, ".github", "workflows")
+    );
 
-  // Configure package.json
-  const configured = configurePackageJson();
+    console.log("✅ CI workflow templates processed.");
 
-  // Install dependencies
-  if (configured) {
-    installDependencies();
+    // 3. Copy root-level configuration files
+    copyRootFiles();
+
+    // 4. Configure package.json
+    const configured = configurePackageJson();
+
+    console.log("\n==================================");
+    console.log(" VibeShield setup completed!");
+    console.log("==================================");
+
+    console.log("✅ Security templates installed.");
+    console.log("✅ GitHub Actions workflow processed.");
+
+    if (configured) {
+      console.log("✅ Test script configured.");
+      console.log("✅ Jest and Supertest added to devDependencies.");
+      console.log("\n📦 Run npm install in your project to install dependencies.");
+    }
+
+    console.log("\n🎉 VibeShield initialization completed!\n");
+
+  } catch (error) {
+    console.error("\n❌ VibeShield installation failed:", error.message);
+    process.exitCode = 1;
   }
-
-  console.log("\n🎉 VibeShield initialization completed!\n");
 }
 
 init();
