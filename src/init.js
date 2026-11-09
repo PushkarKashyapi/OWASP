@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { execFileSync } from "node:child_process";
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const templatesDir = path.resolve(currentDir, "../templates");
@@ -50,7 +51,9 @@ function copyDirectory(source, target) {
       fs.copyFileSync(src, dest);
       console.log(`Copied: ${path.relative(projectRoot, dest)}`);
     } else if (fs.existsSync(dest)) {
-      console.log(`Skipped existing file: ${path.relative(projectRoot, dest)}`);
+      console.log(
+        `Skipped existing file: ${path.relative(projectRoot, dest)}`
+      );
     }
   }
 }
@@ -76,7 +79,7 @@ function copyRootFiles(files) {
   }
 }
 
-// Configure package.json without modifying user build/start commands.
+// Configure package.json.
 function configurePackageJson() {
   const packageJsonPath = path.join(projectRoot, "package.json");
 
@@ -94,6 +97,10 @@ function configurePackageJson() {
   // Add test script only if one does not already exist.
   packageJson.scripts.test ??= "jest --runInBand";
 
+  // Add requested build script only if one does not already exist.
+  packageJson.scripts.build ??=
+    "node --check src/server.js && node --check src/app.js";
+
   // Preserve existing dependency versions.
   packageJson.devDependencies.jest ??= "^30.0.0";
   packageJson.devDependencies.supertest ??= "^7.0.0";
@@ -104,6 +111,18 @@ function configurePackageJson() {
   );
 
   console.log("VibeShield: package.json configured.");
+}
+
+// Install dependencies and update package-lock.json.
+function installDependencies() {
+  console.log("\nVibeShield: Installing dependencies...\n");
+
+  execFileSync("npm", ["install"], {
+    cwd: projectRoot,
+    stdio: "inherit"
+  });
+
+  console.log("\nVibeShield: Dependencies installed successfully.");
 }
 
 try {
@@ -129,13 +148,20 @@ try {
   // 4. Configure package.json.
   configurePackageJson();
 
-  console.log(
-    "VibeShield setup completed. Run your package manager's install command to install dependencies."
-  );
+  // 5. Install dependencies.
+  installDependencies();
+
+  console.log("\n==================================");
+  console.log(" VibeShield setup completed!");
+  console.log("==================================");
+  console.log("Security templates installed.");
+  console.log("GitHub Actions workflow configured.");
+  console.log("Jest and Supertest installed.");
+  console.log("Build and test scripts configured.");
 
 } catch (error) {
   console.error(
-    "VibeShield installation failed:",
+    "\nVibeShield installation failed:",
     error.message
   );
 
