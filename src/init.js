@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 
-
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,6 +8,12 @@ import { execFileSync } from "node:child_process";
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const templatesDir = path.resolve(currentDir, "../templates");
 const projectRoot = process.env.INIT_CWD || process.cwd();
+
+// Dependency versions
+const dependencies = {
+  jest: "^30.5.2",
+  supertest: "^7.3.2"
+};
 
 // Copy directories recursively without overwriting existing files
 function copyDirectory(source, destination) {
@@ -74,10 +79,15 @@ function configurePackageJson() {
   );
 
   packageJson.scripts ??= {};
+  packageJson.devDependencies ??= {};
 
   // Forcefully replace the test script
   packageJson.scripts.test =
     "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config=jest.config.js --runInBand";
+
+  // Write dependency names and versions
+  packageJson.devDependencies.jest = dependencies.jest;
+  packageJson.devDependencies.supertest = dependencies.supertest;
 
   fs.writeFileSync(
     packageJsonPath,
@@ -86,7 +96,9 @@ function configurePackageJson() {
   );
 
   console.log("✅ VibeShield test script configured.");
-  console.log("✅ Other existing scripts preserved.");
+  console.log("✅ Jest version:", dependencies.jest);
+  console.log("✅ Supertest version:", dependencies.supertest);
+  console.log("✅ Other existing scripts and dependencies preserved.");
 }
 
 // Install Jest and Supertest automatically
@@ -101,8 +113,8 @@ function installDependencies() {
     [
       "install",
       "--save-dev",
-      "jest@^30.0.0",
-      "supertest@^7.0.0"
+      `jest@${dependencies.jest}`,
+      `supertest@${dependencies.supertest}`
     ],
     {
       cwd: projectRoot,
@@ -120,6 +132,8 @@ function installDependencies() {
 export function init() {
   try {
     console.log("\n🛡️ Initializing VibeShield...\n");
+
+    console.log("Target project:", projectRoot);
 
     // 1. Copy security test templates
     copyDirectory(
