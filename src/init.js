@@ -85,6 +85,10 @@ function configurePackageJson() {
   packageJson.scripts.test =
     "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config=jest.config.js --runInBand";
 
+  // Forcefully add the build command
+  packageJson.scripts.build =
+    "node --check src/server.js && node --check src/app.js";
+
   // Write dependency names and versions
   packageJson.devDependencies.jest = dependencies.jest;
   packageJson.devDependencies.supertest = dependencies.supertest;
@@ -96,6 +100,7 @@ function configurePackageJson() {
   );
 
   console.log("✅ VibeShield test script configured.");
+  console.log("✅ VibeShield build script configured.");
   console.log("✅ Jest version:", dependencies.jest);
   console.log("✅ Supertest version:", dependencies.supertest);
   console.log("✅ Other existing scripts and dependencies preserved.");
@@ -167,6 +172,7 @@ export function init() {
     console.log("✅ Security templates installed.");
     console.log("✅ GitHub Actions configured.");
     console.log("✅ Jest and Supertest installed.");
+    console.log("✅ Build and test scripts configured.");
     console.log("✅ package.json updated.");
     console.log("✅ package-lock.json updated.");
 
@@ -174,6 +180,9 @@ export function init() {
 
     console.log("Run your security tests using:");
     console.log("npm test\n");
+
+    console.log("Run your build check using:");
+    console.log("npm run build\n");
 
   } catch (error) {
     console.error("\n❌ VibeShield initialization failed:");
