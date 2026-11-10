@@ -1,6 +1,6 @@
 {
   "name": "vibeshield-nodejs-backend",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "description": "VibeShield Node.js backend security scanner with Express and CI",
   "type": "module",
   "bin": {
