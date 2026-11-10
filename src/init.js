@@ -1,13 +1,16 @@
+#!/usr/bin/env node;
 
-import fs from "fs";
-import path from "path";
-import { fileURLToPath } from "url";
+
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { execFileSync } from "node:child_process";
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const templatesDir = path.resolve(currentDir, "../templates");
 const projectRoot = process.env.INIT_CWD || process.cwd();
 
-// Copy directory recursively without overwriting existing files
+// Copy directories recursively without overwriting existing files
 function copyDirectory(source, destination) {
   if (!fs.existsSync(source)) {
     console.log(`⚠️ Template directory not found: ${source}`);
@@ -36,7 +39,7 @@ function copyDirectory(source, destination) {
   }
 }
 
-// Copy individual root-level configuration files
+// Copy root-level configuration files
 function copyRootFiles() {
   const files = ["jest.config.js", "osv-scanner.toml"];
 
@@ -58,43 +61,62 @@ function copyRootFiles() {
   }
 }
 
-// Configure the target project's package.json
+// Configure target project's package.json
 function configurePackageJson() {
   const packageJsonPath = path.join(projectRoot, "package.json");
 
   if (!fs.existsSync(packageJsonPath)) {
-    console.log("⚠️ package.json not found. Skipping package configuration.");
-    return false;
+    throw new Error("No package.json found in the target project.");
   }
 
   const packageJson = JSON.parse(
-    fs.readFileSync(packageJsonPath, "utf-8")
+    fs.readFileSync(packageJsonPath, "utf8")
   );
 
   packageJson.scripts ??= {};
-  packageJson.devDependencies ??= {};
 
-  // Forcefully replace the existing test script
+  // Forcefully replace the test script
   packageJson.scripts.test =
     "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config=jest.config.js --runInBand";
 
-  // Add dependencies only if missing
-  packageJson.devDependencies.jest ??= "^30.0.0";
-  packageJson.devDependencies.supertest ??= "^7.0.0";
-
   fs.writeFileSync(
     packageJsonPath,
-    JSON.stringify(packageJson, null, 2) + "\n"
+    JSON.stringify(packageJson, null, 2) + "\n",
+    "utf8"
   );
 
-  console.log("✅ Replaced test script with VibeShield test command.");
-  console.log("✅ Preserved all other existing scripts.");
-  console.log("✅ Added Jest and Supertest if missing.");
-
-  return true;
+  console.log("✅ VibeShield test script configured.");
+  console.log("✅ Other existing scripts preserved.");
 }
 
-// Main installer
+// Install Jest and Supertest automatically
+function installDependencies() {
+  console.log("\n📦 Installing Jest and Supertest...\n");
+
+  const npmCommand =
+    process.platform === "win32" ? "npm.cmd" : "npm";
+
+  execFileSync(
+    npmCommand,
+    [
+      "install",
+      "--save-dev",
+      "jest@^30.0.0",
+      "supertest@^7.0.0"
+    ],
+    {
+      cwd: projectRoot,
+      stdio: "inherit",
+      shell: process.platform === "win32"
+    }
+  );
+
+  console.log("\n✅ Jest installed successfully.");
+  console.log("✅ Supertest installed successfully.");
+  console.log("✅ package.json and package-lock.json updated.");
+}
+
+// Main initialization
 export function init() {
   try {
     console.log("\n🛡️ Initializing VibeShield...\n");
@@ -105,39 +127,44 @@ export function init() {
       path.join(projectRoot, "test")
     );
 
-    console.log("✅ Test templates processed.");
+    console.log("✅ Security test templates processed.");
 
-    // 2. Copy GitHub Actions workflow templates
+    // 2. Copy GitHub Actions workflows
     copyDirectory(
       path.join(templatesDir, ".github", "workflows"),
       path.join(projectRoot, ".github", "workflows")
     );
 
-    console.log("✅ CI workflow templates processed.");
+    console.log("✅ GitHub Actions workflows processed.");
 
-    // 3. Copy root-level configuration files
+    // 3. Copy configuration files
     copyRootFiles();
 
     // 4. Configure package.json
-    const configured = configurePackageJson();
+    configurePackageJson();
+
+    // 5. Install dependencies automatically
+    installDependencies();
 
     console.log("\n==================================");
     console.log(" VibeShield setup completed!");
     console.log("==================================");
 
     console.log("✅ Security templates installed.");
-    console.log("✅ GitHub Actions workflow processed.");
+    console.log("✅ GitHub Actions configured.");
+    console.log("✅ Jest and Supertest installed.");
+    console.log("✅ package.json updated.");
+    console.log("✅ package-lock.json updated.");
 
-    if (configured) {
-      console.log("✅ Test script configured.");
-      console.log("✅ Jest and Supertest added to devDependencies.");
-      console.log("\n📦 Run npm install in your project to install dependencies.");
-    }
+    console.log("\n🎉 VibeShield is ready!\n");
 
-    console.log("\n🎉 VibeShield initialization completed!\n");
+    console.log("Run your security tests using:");
+    console.log("npm test\n");
 
   } catch (error) {
-    console.error("\n❌ VibeShield installation failed:", error.message);
+    console.error("\n❌ VibeShield initialization failed:");
+    console.error(error.message);
+
     process.exitCode = 1;
   }
 }

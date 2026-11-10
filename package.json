@@ -1,14 +1,17 @@
+
 {
   "name": "vibeshield-nodejs-backend",
-  "version": "0.1.8",
-  "description": "VibeShield Node.js backend with Express and CI",
+  "version": "0.1.9",
+  "description": "VibeShield Node.js backend security scanner with Express and CI",
   "type": "module",
+  "bin": {
+    "vibeshield": "./src/init.js"
+  },
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --runInBand",
-    "build": "node --check src/server.js && node --check src/app.js",
-    "postinstall": "node src/init.js"
+    "build": "node --check src/server.js && node --check src/app.js"
   },
   "files": [
     "src/init.js",
