@@ -87,7 +87,7 @@ function configurePackageJson() {
 
   // Forcefully add the build command
   packageJson.scripts.build =
-    "node --check src/server.js && node --check src/app.js";
+    "node --check server.js && node --check app.js";
 
   // Write dependency names and versions
   packageJson.devDependencies.jest = dependencies.jest;
