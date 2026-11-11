@@ -82,7 +82,7 @@ function configurePackageJson() {
   packageJson.devDependencies ??= {};
 
   // Forcefully replace the test script
-  // forced
+  // forcedd
   packageJson.scripts.test =
     "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config=jest.config.js --runInBand";
 
