@@ -225,7 +225,7 @@ Your application is now integrated with an automated DevSecOps workflow for secu
 4. Ensure your EKS cluster has the required networking, Kubernetes add-ons, and image-pull access before running deployment.
 ## Step-by-step Execution Workflow 
 
-![App Screenshot](https://github.com/user-attachments/assets/35a8c5b5-9aa7-45a3-b2c5-554384e93654)
+![App Screenshot](https://github.com/user-attachments/assets/b97d7d7e-65d0-49f1-a91e-a12f8fd0d8a1)
 
 
 ## Security Testing & DevSecOps Tools
