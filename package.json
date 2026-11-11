@@ -1,7 +1,7 @@
 {
   "name": "devsecops-pipeline",
   "version": "1.0.0",
-  "description": "VibeShield Node.js backend security scanner with Express and CI",
+  "description": "VibeShield Node.js backend security scanner with Express and CI file",
   "type": "module",
   "bin": {
     "vibeshield": "./src/init.js"
